@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux Batting</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #121a30; --line: #24304f; --text: #e8ecf7; --dim: #8a94b3;
+    --led: #ffb21a;      /* 점수판 */
+    --ball: #39d98a;     /* 볼 = 초록 LED */
+    --strike: #ffd23f;   /* 스트라이크 = 노랑 LED */
+    --out: #ff5a5a;      /* 아웃 = 빨강 LED */
+    --hit: #4da3ff;      /* 안타·홈런 = 파랑 LED */
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: radial-gradient(ellipse at top, #1a2550 0%, var(--bg) 60%);
+    color: var(--text); font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    display: flex; justify-content: center; padding: 24px 16px;
+  }
+  .wrap { width: 100%; max-width: 1080px; display: grid; grid-template-columns: 1fr 290px; gap: 16px; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: 0.12em; font-family: var(--mono); }
+  h1 span { color: var(--led); }
+  .badges { display: flex; gap: 8px; }
+  .badge { font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); }
+  .badge.on { color: var(--ball); border-color: #1f6b48; }
+  .badge::before { content: "●"; margin-right: 6px; }
+
+  .stage { position: relative; background: #000; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+  canvas { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; }
+  .call {
+    position: absolute; left: 0; right: 0; top: 9%; text-align: center; pointer-events: none;
+    font-size: 56px; font-weight: 800; letter-spacing: 0.04em; text-shadow: 0 4px 24px rgba(0,0,0,0.75);
+    opacity: 0; transform: scale(0.8); transition: opacity 0.15s, transform 0.15s;
+  }
+  .call.show { opacity: 1; transform: scale(1); }
+  .call small { display: block; font-size: 18px; font-weight: 600; color: var(--text); margin-top: 6px; }
+  .hint { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; color: rgba(255,255,255,0.75); font-size: 13px; pointer-events: none; text-shadow: 0 1px 4px #000; }
+
+  .meter { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+  .meter-top { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); margin-bottom: 8px; }
+  .bar { position: relative; height: 22px; border-radius: 6px; overflow: hidden;
+    background: linear-gradient(90deg, #3a1d24 0%, #3a1d24 6.7%, #4a3a18 6.7%, #4a3a18 23.3%, #183a5a 23.3%, #183a5a 38.3%,
+      #2a7fd4 38.3%, #2a7fd4 61.7%, #183a5a 61.7%, #183a5a 76.7%, #4a3a18 76.7%, #4a3a18 93.3%, #3a1d24 93.3%); }
+  .bar .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,0.6); }
+  .bar .mark { position: absolute; top: -3px; width: 4px; height: 28px; background: #fff; border-radius: 2px; left: 50%; transition: left 0.2s; opacity: 0; }
+  .bar-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-top: 6px; font-family: var(--mono); }
+
+  aside { display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 12px; color: var(--dim); font-weight: 600; letter-spacing: 0.08em; }
+  .score { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; gap: 6px; }
+  .score div { font-family: var(--mono); font-size: 30px; color: var(--led); text-shadow: 0 0 12px rgba(255,178,26,0.4); }
+  .score span { font-size: 11px; color: var(--dim); }
+  .count { display: grid; grid-template-columns: 24px 1fr; align-items: center; gap: 8px 10px; font-family: var(--mono); font-size: 14px; }
+  .dots { display: flex; gap: 8px; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; background: #1d2742; border: 1px solid var(--line); }
+  .dot.b { background: var(--ball); box-shadow: 0 0 10px var(--ball); }
+  .dot.s { background: var(--strike); box-shadow: 0 0 10px var(--strike); }
+  .dot.o { background: var(--out); box-shadow: 0 0 10px var(--out); }
+  .diamond { display: flex; justify-content: center; margin-top: 6px; }
+  .log { list-style: none; margin: 0; padding: 0; font-size: 13px; font-family: var(--mono); }
+  .log li { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+  .log li:last-child { border-bottom: none; }
+  .log .r-HOMERUN, .log .r-HIT { color: var(--hit); } .log .r-FOUL { color: var(--strike); }
+  .log .r-BALL { color: var(--ball); }
+  .log .r-SWING_MISS, .log .r-LOOKING, .log .r-EARLY { color: var(--strike); }
+  .empty { color: var(--dim); font-size: 13px; }
+  .joy { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--dim); }
+  .joy svg { flex: none; }
+  button { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: #1b2645; color: var(--text); font-size: 14px; cursor: pointer; }
+  button:hover { background: #24325c; }
+  @media (max-width: 880px) { .wrap { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>LINUX <span>BATTING</span></h1>
+    <div class="badges">
+      <div id="badge" class="badge">키보드·마우스 모드</div>
+      <div id="joyBadge" class="badge">조이스틱 대기</div>
+    </div>
+  </header>
+
+  <main>
+    <div class="stage">
+      <canvas id="field" width="960" height="600"></canvas>
+      <div id="call" class="call"></div>
+      <div class="hint">조이스틱(마우스·방향키)으로 배트를 공이 올 자리에 맞추고, 공이 도착하는 순간 버튼(스페이스바·클릭)</div>
+    </div>
+    <div class="meter">
+      <div class="meter-top"><span>타이밍</span><span id="deltaText">-</span></div>
+      <div class="bar"><div class="mid"></div><div id="mark" class="mark"></div></div>
+      <div class="bar-labels"><span>-150ms 빠름</span><span>파울</span><span>안타</span><span>홈런 ±35</span><span>안타</span><span>파울</span><span>늦음 +150ms</span></div>
+    </div>
+  </main>
+
+  <aside>
+    <div class="card">
+      <h2>SCOREBOARD · 7세그먼트</h2>
+      <div class="score">
+        <div id="runs">0<br><span>득점</span></div>
+        <div id="hits">0<br><span>안타</span></div>
+        <div id="homers">0<br><span>홈런</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>COUNT · LED</h2>
+      <div class="count">
+        <span>B</span><div class="dots" id="balls"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div>
+        <span>S</span><div class="dots" id="strikes"><i class="dot"></i><i class="dot"></i></div>
+        <span>O</span><div class="dots" id="outs"><i class="dot"></i><i class="dot"></i></div>
+      </div>
+      <div class="diamond">
+        <svg width="120" height="92" viewBox="0 0 120 92">
+          <g fill="#1d2742" stroke="#3a4a75" stroke-width="2">
+            <rect id="b2" x="51" y="8" width="18" height="18" transform="rotate(45 60 17)"/>
+            <rect id="b3" x="17" y="38" width="18" height="18" transform="rotate(45 26 47)"/>
+            <rect id="b1" x="85" y="38" width="18" height="18" transform="rotate(45 94 47)"/>
+          </g>
+          <path d="M53 72 h14 v7 l-7 7 l-7 -7 z" fill="#e8ecf7"/>
+        </svg>
+      </div>
+    </div>
+    <div class="card">
+      <h2>BAT · JOYSTICK</h2>
+      <div class="joy">
+        <svg width="64" height="64" viewBox="-50 -50 100 100">
+          <circle r="46" fill="#0d1428" stroke="#3a4a75" stroke-width="2"/>
+          <line x1="-46" x2="46" stroke="#24304f"/><line y1="-46" y2="46" stroke="#24304f"/>
+          <circle id="joyDot" r="9" fill="#4da3ff"/>
+        </svg>
+        <div id="joyText">배트 위치<br>가운데</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>RECENT PITCHES</h2>
+      <ul id="log" class="log"><li class="empty">아직 기록이 없어요</li></ul>
+    </div>
+    <button id="restart">새 경기</button>
+  </aside>
+</div>
+
+<script>
+(() => {
+  // ---------- 판정 기준 ----------
+  const WINDOW_HOMERUN = 35, WINDOW_HIT = 80, WINDOW_FOUL = 130, GRACE = 150;  // 타이밍 (ms)
+  const REACH_HOMERUN = 0.22, REACH_HIT = 0.38, REACH_FOUL = 0.55;              // 배트 중심과 공 사이 거리 (존 크기 = 1)
+  const BAT_RANGE = 1.6;  // 조이스틱 끝까지 밀었을 때 배트가 가는 거리 (존 바깥까지)
+  const STRIKE_RATE = 0.62;
+  const PITCHES = [
+    { code: "fastball", name: "직구", min: 600, max: 750, bendY: 0, bendX: 0 },
+    { code: "curve", name: "커브", min: 850, max: 1000, bendY: 90, bendX: -40 },
+    { code: "changeup", name: "체인지업", min: 950, max: 1150, bendY: 35, bendX: 15 },
+  ];
+  const RESULT_TEXT = {
+    HOMERUN: ["홈런!!!", "var(--hit)"], HIT: ["안타!", "var(--hit)"], FOUL: ["파울", "var(--strike)"],
+    SWING_MISS: ["헛스윙", "var(--strike)"], LOOKING: ["루킹 스트라이크", "var(--strike)"],
+    EARLY: ["너무 빨라요", "var(--strike)"], BALL: ["볼", "var(--ball)"],
+  };
+
+  const canvas = document.getElementById("field");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- 서버 연결 (없으면 키보드·마우스로 그냥 동작) ----------
+  function setBadge(id, text, on) { const b = $(id); b.textContent = text; b.classList.toggle("on", on); }
+  function send(path) { if (location.protocol.startsWith("http")) fetch(path).catch(() => {}); }
+  function led(cmd) { send("/cmd?c=" + cmd); }  // 아두이노로 가는 명령: P, B2, S1, O3, H4, R5 ...
+
+  // ---------- 배트 (조이스틱 / 마우스 / 방향키) ----------
+  const bat = { x: 0, y: 0 };                // 존 좌표: 가운데 0, 존 가장자리 ±1
+  const keys = new Set();
+  function setBatFromJoy(x, y) {             // 조이스틱 -100~100 → 존 좌표 (절대 위치)
+    bat.x = (x / 100) * BAT_RANGE; bat.y = (y / 100) * BAT_RANGE;
+    renderJoy();
+  }
+
+  if (location.protocol.startsWith("http")) {
+    try {
+      const es = new EventSource("/events");
+      es.addEventListener("hit", () => swing("button"));
+      es.addEventListener("joy", (e) => {
+        const j = JSON.parse(e.data);
+        setBatFromJoy(j.x, j.y);
+        setBadge("joyBadge", "조이스틱 사용 중", true);
+      });
+      es.addEventListener("status", (e) => {
+        const s = JSON.parse(e.data);
+        setBadge("badge", s.controller ? `컨트롤러 연결됨 · ${s.device}` : "컨트롤러 없음 · 키보드·마우스 모드", s.controller);
+        if (s.controller) led("R" + g.runs);  // 아두이노가 (다시) 연결되면 점수판을 현재 점수로 맞춘다
+      });
+      es.onerror = () => setBadge("badge", "서버 연결 끊김 · 키보드·마우스 모드", false);
+    } catch (e) { /* 서버 없이 파일로 열었을 때 */ }
+  }
+
+  // ---------- 게임 상태 ----------
+  const rand = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+  const frand = (lo, hi) => lo + Math.random() * (hi - lo);
+  let g;
+
+  function newGame() {
+    g = { state: "windup", t0: 0, windup: 0, release: 0, arrive: 0, pitch: null, travel: 0, loc: { x: 0, y: 0 },
+          swung: false, swingAt: 0, result: null, delta: 0, miss: null, extra: "", no: 0,
+          balls: 0, strikes: 0, outs: 0, runs: 0, hits: 0, homers: 0, bases: 0 };
+    newPitch();
+    renderBoard();
+    $("log").innerHTML = '<li class="empty">아직 기록이 없어요</li>';
+    $("mark").style.opacity = 0; $("deltaText").textContent = "-";
+    led("P"); led("R0");
+  }
+
+  function newPitch() {
+    g.state = "windup"; g.t0 = performance.now(); g.windup = rand(1000, 2200);
+    g.pitch = PITCHES[rand(0, PITCHES.length - 1)]; g.travel = rand(g.pitch.min, g.pitch.max);
+    // 공이 홈 플레이트를 지나갈 위치. 존 안(스트라이크)이 62%, 나머지는 존 바깥(볼)
+    if (Math.random() < STRIKE_RATE) g.loc = { x: frand(-0.9, 0.9), y: frand(-0.9, 0.9) };
+    else {
+      const out = frand(1.2, 1.7) * (Math.random() < 0.5 ? -1 : 1), inside = frand(-1.1, 1.1);
+      g.loc = Math.random() < 0.5 ? { x: out, y: inside } : { x: inside, y: out };
+    }
+    g.swung = false; g.swingAt = 0; g.result = null; g.miss = null; g.extra = ""; g.no++;
+    hideCall();
+  }
+
+  const inZone = (p) => Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
+
+  function advance(n) {                // 안타·홈런: 타자와 주자 모두 n루씩
+    let b = (g.bases << 1) | 1;
+    b <<= (n - 1);
+    for (let i = 3; i < 8; i++) if (b & (1 << i)) g.runs++;
+    g.bases = b & 7;
+  }
+  function walk() {                    // 볼넷: 밀려나는 주자만 진루
+    if (!(g.bases & 1)) g.bases |= 1;
+    else if (!(g.bases & 2)) g.bases |= 2;
+    else if (!(g.bases & 4)) g.bases |= 4;
+    else g.runs++;
+  }
+  const resetCount = () => { g.balls = 0; g.strikes = 0; };
+
+  function finish(result, delta, source) {
+    g.result = result; g.delta = delta; g.state = "result"; g.t0 = performance.now();
+    const runsBefore = g.runs;
+
+    if (result === "HOMERUN") { g.homers++; g.hits++; advance(4); resetCount(); led("H4"); }
+    else if (result === "HIT") { g.hits++; advance(1); resetCount(); led("H1"); }
+    else if (result === "BALL") {
+      g.balls++;
+      if (g.balls >= 4) { walk(); resetCount(); g.extra = "볼넷"; led("B4"); }
+      else led("B" + g.balls);
+    } else if (result === "FOUL") {
+      if (g.strikes < 2) g.strikes++;
+      led("S" + g.strikes);
+    } else {                           // 헛스윙, 루킹, 너무 빠른 스윙
+      g.strikes++;
+      if (g.strikes >= 3) { g.outs++; resetCount(); g.extra = "삼진 아웃"; led("O" + g.outs); }
+      else led("S" + g.strikes);
+    }
+    if (g.runs !== runsBefore) led("R" + g.runs);
+
+    const timed = !["LOOKING", "EARLY", "BALL"].includes(result);
+    send("/result?" + new URLSearchParams({
+      r: result, d: timed ? delta.toFixed(1) : "", p: g.pitch.code, t: g.travel, n: g.no, s: source || "-",
+      z: inZone(g.loc) ? "in" : "out", m: g.miss == null ? "" : g.miss.toFixed(2),
+    }));
+
+    showCall(result, timed ? delta : null);
+    renderMeter(timed ? delta : null);
+    addLog(result, timed ? delta : null);
+    renderBoard();
+  }
+
+  function swing(source) {
+    const t = performance.now();
+    if (g.state === "result" || g.state === "over" || g.swung) return;
+    g.swung = true; g.swingAt = t;
+    if (g.state === "windup") return finish("EARLY", 0, source);
+    const delta = t - g.arrive, a = Math.abs(delta);
+    g.miss = Math.hypot(bat.x - g.loc.x, bat.y - g.loc.y);
+    const m = g.miss;
+    const r = a <= WINDOW_HOMERUN && m <= REACH_HOMERUN ? "HOMERUN"
+            : a <= WINDOW_HIT && m <= REACH_HIT ? "HIT"
+            : a <= WINDOW_FOUL && m <= REACH_FOUL ? "FOUL"
+            : "SWING_MISS";
+    finish(r, delta, source);
+  }
+
+  function update(t) {
+    if (g.state === "windup" && t - g.t0 >= g.windup) {
+      g.state = "flight"; g.release = t; g.arrive = t + g.travel; led("P");
+    } else if (g.state === "flight" && t > g.arrive + GRACE) {
+      finish(inZone(g.loc) ? "LOOKING" : "BALL", 0, null);
+    } else if (g.state === "result" && t - g.t0 >= 1900) {
+      if (g.outs >= 3) { g.state = "over"; showOver(); } else newPitch();
+    }
+    // 방향키로 배트 이동
+    const step = 0.05;
+    if (keys.has("ArrowLeft")) bat.x -= step;
+    if (keys.has("ArrowRight")) bat.x += step;
+    if (keys.has("ArrowUp")) bat.y += step;
+    if (keys.has("ArrowDown")) bat.y -= step;
+    if (keys.size) { clampBat(); renderJoy(); }
+  }
+  function clampBat() {
+    bat.x = Math.max(-BAT_RANGE, Math.min(BAT_RANGE, bat.x));
+    bat.y = Math.max(-BAT_RANGE, Math.min(BAT_RANGE, bat.y));
+  }
+
+  // ---------- 화면 (포수 뒤에서 본 시점) ----------
+  const MOUND = { x: W / 2, y: H * 0.36 }, PLATE = { x: W / 2, y: H * 0.86 };
+  const ZONE = { cx: W / 2, cy: H * 0.62, hw: 78, hh: 92 };   // 스트라이크 존 (화면 픽셀)
+  const zx = (x) => ZONE.cx + x * ZONE.hw, zy = (y) => ZONE.cy - y * ZONE.hh;
+
+  function drawField() {
+    const sky = ctx.createLinearGradient(0, 0, 0, H * 0.3);
+    sky.addColorStop(0, "#050914"); sky.addColorStop(1, "#14204a");
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    for (const x of [W * 0.12, W * 0.88]) {
+      const l = ctx.createRadialGradient(x, 30, 0, x, 30, 160);
+      l.addColorStop(0, "rgba(255,255,230,0.55)"); l.addColorStop(1, "rgba(255,255,230,0)");
+      ctx.fillStyle = l; ctx.fillRect(x - 160, 0, 320, 200);
+    }
+    ctx.fillStyle = "#0f3d2a"; ctx.fillRect(0, H * 0.24, W, H * 0.04);
+    const grass = ctx.createLinearGradient(0, H * 0.28, 0, H);
+    grass.addColorStop(0, "#1f6b3a"); grass.addColorStop(1, "#2d8f4e");
+    ctx.fillStyle = grass; ctx.fillRect(0, H * 0.28, W, H);
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.04)";
+      ctx.fillRect(0, H * 0.28 + i * (H * 0.09), W, H * 0.09);
+    }
+    ctx.fillStyle = "#b5824f";
+    ctx.beginPath(); ctx.ellipse(MOUND.x, MOUND.y + 6, 70, 18, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(PLATE.x, PLATE.y + 10, 260, 70, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f4f4f4";
+    ctx.beginPath();
+    ctx.moveTo(PLATE.x - 60, PLATE.y - 6); ctx.lineTo(PLATE.x + 60, PLATE.y - 6); ctx.lineTo(PLATE.x + 60, PLATE.y + 6);
+    ctx.lineTo(PLATE.x, PLATE.y + 26); ctx.lineTo(PLATE.x - 60, PLATE.y + 6); ctx.closePath(); ctx.fill();
+    // 스트라이크 존 (9칸)
+    ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 2;
+    ctx.strokeRect(zx(-1), zy(1), ZONE.hw * 2, ZONE.hh * 2);
+    ctx.strokeStyle = "rgba(255,255,255,0.15)"; ctx.lineWidth = 1;
+    for (const k of [-1 / 3, 1 / 3]) {
+      ctx.beginPath(); ctx.moveTo(zx(k), zy(1)); ctx.lineTo(zx(k), zy(-1)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(zx(-1), zy(k)); ctx.lineTo(zx(1), zy(k)); ctx.stroke();
+    }
+  }
+
+  function drawPitcher(t) {
+    let lift = 0;
+    if (g.state === "windup") {
+      const left = g.windup - (t - g.t0);
+      if (left < 500) lift = Math.sin((1 - left / 500) * Math.PI) * 14;
+    }
+    const x = MOUND.x, y = MOUND.y;
+    ctx.fillStyle = "#e8ecf7";
+    ctx.fillRect(x - 7, y - 40 - lift, 14, 30);
+    ctx.beginPath(); ctx.arc(x, y - 48 - lift, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#1b2b5c"; ctx.fillRect(x - 8, y - 56 - lift, 16, 5);
+    ctx.fillStyle = "#c9d1e8"; ctx.fillRect(x - 6, y - 10, 5, 12); ctx.fillRect(x + 1, y - 10 - lift * 0.6, 5, 12);
+  }
+
+  function ballAt(p) {
+    // p: 0(손에서 놓음) ~ 1(홈 플레이트). 직선 경로에 구종별 휘는 양을 더한다 (p=1에서 정확히 목표 지점).
+    const sx = MOUND.x, sy = MOUND.y - 40, ex = zx(g.loc.x), ey = zy(g.loc.y);
+    const bend = p * (1 - p);
+    return {
+      x: sx + (ex - sx) * p - g.pitch.bendX * bend * 2,
+      y: sy + (ey - sy) * p - g.pitch.bendY * bend * 2,
+      r: 3 + 13 * Math.pow(Math.min(p, 1.2), 2.2),
+    };
+  }
+
+  function drawBall(t) {
+    if (g.state === "result" && ["HOMERUN", "HIT", "FOUL"].includes(g.result)) {
+      const k = Math.min((t - g.t0) / 900, 1);
+      const dir = g.result === "FOUL" ? (g.delta < 0 ? -1 : 1) : (g.delta < 0 ? -0.4 : 0.4);
+      const hi = g.result === "HOMERUN" ? 1.3 : 0.75;
+      const x = zx(g.loc.x) + dir * W * 0.45 * k;
+      const y = zy(g.loc.y) - H * hi * k + H * 0.25 * k * k;
+      return circle(x, y, Math.max(16 * (1 - k * 0.8), 2));
+    }
+    if (g.state === "flight" || g.state === "result") {
+      if (g.state === "result" && g.result === "EARLY") return;
+      const p = (t - g.release) / g.travel;
+      if (p > 1.25) return;
+      const b = ballAt(Math.max(p, 0));
+      circle(b.x, b.y, b.r);
+    }
+  }
+  function circle(x, y, r) {
+    ctx.fillStyle = "#fdfdfd"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#e0453a"; ctx.lineWidth = Math.max(1, r / 6);
+    ctx.beginPath(); ctx.arc(x - r * 0.5, y, r * 0.7, -0.9, 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + r * 0.5, y, r * 0.7, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
+  }
+
+  function drawBatCursor(t) {
+    // 배트 중심(스윗 스팟). 바깥 원 = 파울까지 맞는 범위, 안쪽 원 = 안타 범위
+    const x = zx(bat.x), y = zy(bat.y);
+    const swinging = g.swingAt && t - g.swingAt < 180;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = swinging ? "rgba(77,163,255,1)" : "rgba(77,163,255,0.55)";
+    ctx.beginPath(); ctx.ellipse(x, y, REACH_FOUL * ZONE.hw, REACH_FOUL * ZONE.hh, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = swinging ? "rgba(255,255,255,1)" : "rgba(255,255,255,0.7)";
+    ctx.beginPath(); ctx.ellipse(x, y, REACH_HIT * ZONE.hw, REACH_HIT * ZONE.hh, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = swinging ? "#4da3ff" : "rgba(77,163,255,0.8)";
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawCrossing() {
+    // 판정 뒤: 공이 실제로 지나간 자리를 표시해서 배트 위치와 비교할 수 있게
+    if (g.state !== "result" || g.result === "EARLY") return;
+    const x = zx(g.loc.x), y = zy(g.loc.y);
+    ctx.strokeStyle = inZone(g.loc) ? "#ffd23f" : "#39d98a"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  function drawBatter(t) {
+    const hx = PLATE.x + 200, hy = H * 0.6;
+    let ang = -2.2;
+    if (g.swingAt) ang = -2.2 + Math.min((t - g.swingAt) / 140, 1) * 2.9;
+    ctx.fillStyle = "rgba(10,14,30,0.85)";
+    ctx.beginPath(); ctx.ellipse(hx + 50, hy + 60, 36, 90, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(hx + 46, hy - 42, 24, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
+    ctx.fillStyle = "#d9a066"; ctx.beginPath();
+    ctx.moveTo(0, -4); ctx.lineTo(160, -9); ctx.lineTo(160, 9); ctx.lineTo(0, 4); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawHud() {
+    ctx.font = "600 18px -apple-system, sans-serif"; ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,0.85)";
+    let label = "";
+    if (g.state === "windup") label = `투구 ${g.no} · 와인드업...`;
+    else if (g.state === "flight") label = `투구 ${g.no} · ${g.pitch.name}`;
+    else if (g.state === "result") label = `투구 ${g.no} · ${g.pitch.name} ${g.travel}ms · ${inZone(g.loc) ? "존 안" : "존 밖"}`;
+    ctx.fillText(label, 20, 32);
+  }
+
+  function frame(t) {
+    update(t);
+    drawField(); drawPitcher(t); drawBatter(t); drawCrossing(); drawBall(t); drawBatCursor(t); drawHud();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- 옆 정보 ----------
+  function showCall(result, delta) {
+    const [text, color] = RESULT_TEXT[result];
+    const c = $("call");
+    c.style.color = g.extra === "삼진 아웃" ? "var(--out)" : color;
+    let sub = [];
+    if (g.extra) sub.push(g.extra);
+    if (delta != null) sub.push(`${delta > 0 ? "+" : ""}${delta.toFixed(0)}ms ${delta < 0 ? "빠름" : "늦음"}`);
+    if (g.miss != null) sub.push(`배트 거리 ${g.miss.toFixed(2)}`);
+    c.innerHTML = text + (sub.length ? `<small>${sub.join(" · ")}</small>` : "");
+    c.classList.add("show");
+  }
+  function hideCall() { $("call").classList.remove("show"); }
+  function showOver() {
+    const c = $("call");
+    c.style.color = "var(--led)";
+    c.innerHTML = `경기 종료 · ${g.runs}득점<small>새 경기 버튼이나 R 키로 다시 시작</small>`;
+    c.classList.add("show");
+  }
+  function renderMeter(delta) {
+    const m = $("mark");
+    if (delta == null) { m.style.opacity = 0; $("deltaText").textContent = "스윙 없음"; return; }
+    const c = Math.max(-150, Math.min(150, delta));
+    m.style.left = `calc(${((c + 150) / 300) * 100}% - 2px)`; m.style.opacity = 1;
+    $("deltaText").textContent = `${delta > 0 ? "+" : ""}${delta.toFixed(0)}ms`;
+  }
+  function renderBoard() {
+    $("runs").firstChild.nodeValue = g.runs;
+    $("hits").firstChild.nodeValue = g.hits;
+    $("homers").firstChild.nodeValue = g.homers;
+    [...$("balls").children].forEach((d, i) => d.classList.toggle("b", i < g.balls));
+    [...$("strikes").children].forEach((d, i) => d.classList.toggle("s", i < g.strikes));
+    [...$("outs").children].forEach((d, i) => d.classList.toggle("o", i < g.outs));
+    [["b1", 1], ["b2", 2], ["b3", 4]].forEach(([id, bit]) => $(id).setAttribute("fill", g.bases & bit ? "#ffb21a" : "#1d2742"));
+  }
+  function renderJoy() {
+    $("joyDot").setAttribute("cx", (bat.x / BAT_RANGE) * 37);
+    $("joyDot").setAttribute("cy", (-bat.y / BAT_RANGE) * 37);
+    const h = bat.y > 0.33 ? "높은" : bat.y < -0.33 ? "낮은" : "가운데";
+    const v = bat.x < -0.33 ? "왼쪽" : bat.x > 0.33 ? "오른쪽" : "";
+    $("joyText").innerHTML = `배트 위치<br>${h}${v ? " " + v : ""}`;
+  }
+  function addLog(result, delta) {
+    const ul = $("log");
+    if (ul.querySelector(".empty")) ul.innerHTML = "";
+    const li = document.createElement("li");
+    const label = g.extra || RESULT_TEXT[result][0].replace(/!/g, "");
+    li.innerHTML = `<span>${g.no}. ${g.pitch.name}</span><span class="r-${result}">${label}${delta == null ? "" : ` ${delta > 0 ? "+" : ""}${delta.toFixed(0)}`}</span>`;
+    ul.prepend(li);
+    while (ul.children.length > 6) ul.lastChild.remove();
+  }
+
+  // ---------- 입력 ----------
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") { e.preventDefault(); if (!e.repeat) swing("keyboard"); }
+    else if (e.key.startsWith("Arrow")) { e.preventDefault(); keys.add(e.key); }
+    else if (e.key === "r" || e.key === "R") newGame();
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.key));
+  canvas.addEventListener("pointermove", (e) => {
+    const r = canvas.getBoundingClientRect();
+    const px = (e.clientX - r.left) * (W / r.width), py = (e.clientY - r.top) * (H / r.height);
+    bat.x = (px - ZONE.cx) / ZONE.hw; bat.y = (ZONE.cy - py) / ZONE.hh;
+    clampBat(); renderJoy();
+  });
+  canvas.addEventListener("pointerdown", () => swing("mouse"));
+  $("restart").addEventListener("click", (e) => { e.currentTarget.blur(); newGame(); });
+
+  newGame();
+  renderJoy();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
