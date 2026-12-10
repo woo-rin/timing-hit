@@ -1,5 +1,5 @@
 /*
- * Linux Batting - 아두이노 버튼으로 치는 터미널 야구 게임
+ * TIMING HIT - 아두이노 버튼으로 치는 터미널 야구 게임
  *
  * 투수가 공을 던지면 공이 홈 플레이트로 날아온다.
  * 공이 플레이트에 닿는 순간에 맞춰 버튼(또는 스페이스바)을 누르면
@@ -305,7 +305,7 @@ static void read_serial(Game *g) {
 
 static void draw(Game *g) {
     erase();
-    mvprintw(0, 2, "LINUX BATTING   %d회 투구   득점 %d   안타 %d (홈런 %d)",
+    mvprintw(0, 2, "TIMING HIT   %d회 투구   득점 %d   안타 %d (홈런 %d)",
              g->pitch_no, g->runs, g->hits, g->homers);
     mvprintw(1, 2, "S ");
     for (int i = 0; i < 2; i++) addstr(i < g->strikes ? "● " : "○ ");
