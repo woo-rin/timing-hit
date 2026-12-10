@@ -1,0 +1,5 @@
+server
+batting
+*.o
+*.log
+.DS_Store
