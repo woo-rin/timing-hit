@@ -1,4 +1,8 @@
-# Linux Batting ⚾
+<p align="center"><img src="docs/logo.png" alt="TIMING HIT" width="520"></p>
+
+# TIMING HIT
+
+> 타이밍 야구 · press to swing — Linux C 서버와 아두이노 컨트롤러로 치는 웹 야구 게임
 
 아두이노 컨트롤러로 치는 웹 야구 게임.
 조이스틱으로 배트를 공이 올 자리에 맞추고, 공이 홈 플레이트에 도착하는 순간 버튼을 누릅니다.

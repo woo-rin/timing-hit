@@ -1,5 +1,5 @@
 /*
- * Linux Batting 서버
+ * TIMING HIT 서버
  *
  * 아두이노(시리얼)와 브라우저(HTTP) 사이를 잇는 작은 서버.
  *   - 아두이노가 "HIT"을 보내면 연결된 브라우저 전부에 즉시 전달 (Server-Sent Events)
@@ -358,7 +358,7 @@ int main(int argc, char **argv) {
     }
     fcntl(lfd, F_SETFL, O_NONBLOCK);
 
-    say("Linux Batting 서버 시작: http://<이 Linux의 IP>:%d  (IP 확인: hostname -I)", port);
+    say("TIMING HIT 서버 시작: http://<이 Linux의 IP>:%d  (IP 확인: hostname -I)", port);
     if (keyboard_only) say("키보드 모드 (아두이노 없이 스페이스바로 스윙)");
     serial_try_connect();
     if (!keyboard_only && serial_fd < 0) say("%s 없음 - 아두이노를 연결하면 자동으로 붙어요", device);
